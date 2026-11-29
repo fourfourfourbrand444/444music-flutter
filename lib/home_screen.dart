@@ -14,7 +14,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart' show YoutubePlayer, YoutubePlayerController, YoutubePlayerParams;
-import 'now_playing_screen.dart';
+import 'now_playing_screen.dart' show NowPlayingScreen, kYtOrigin;
 import 'services/music_service.dart';
 
 // ─── Style ──────────────────────────────────────────────────────────
@@ -699,7 +699,7 @@ class _BannerState extends State<_Banner> {
     _yc?.close();
     _yc = YoutubePlayerController.fromVideoId(
       videoId: widget.songs[i].videoId, autoPlay: true,
-      params: const YoutubePlayerParams(showFullscreenButton: true, strictRelatedVideos: true),
+      params: const YoutubePlayerParams(showFullscreenButton: true, strictRelatedVideos: true, origin: kYtOrigin),
     );
     setState(() => _playing = i);
   }
