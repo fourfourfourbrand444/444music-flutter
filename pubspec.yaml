@@ -24,6 +24,10 @@ dependencies:
   app_links: ^7.1.1
   http: ^1.2.0
   youtube_player_iframe: ^5.2.0
+  # Used directly by lib/yt_player.dart (already pulled in by youtube_player_iframe).
+  # "any" lets the resolver keep whatever versions youtube_player_iframe needs.
+  webview_flutter: any
+  webview_flutter_android: any
   flutter_svg: ^2.0.10+1
   url_launcher: ^6.2.0
   package_info_plus: ^8.0.0
