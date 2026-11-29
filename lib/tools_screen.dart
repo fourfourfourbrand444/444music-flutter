@@ -57,7 +57,7 @@ class _Section {
 
 class _Tool {
   final String cat;
-  final IconData icon;
+  final FaIconData? icon;
   final String title;
   final String desc;
   final List<String> tags;
@@ -87,7 +87,7 @@ class _Tool {
 class _Store {
   final String name;
   final String note;
-  final IconData? icon;
+  final FaIconData? icon;
   final String letter;
   final Color color;
   final String url;
