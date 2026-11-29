@@ -699,7 +699,7 @@ class _BannerState extends State<_Banner> {
     _yc?.close();
     _yc = YoutubePlayerController.fromVideoId(
       videoId: widget.songs[i].videoId, autoPlay: true,
-      params: const YoutubePlayerParams(showFullscreenButton: true, strictRelatedVideos: true, origin: kYtOrigin),
+      params: YoutubePlayerParams(showFullscreenButton: true, strictRelatedVideos: true, origin: kYtOrigin),
     );
     setState(() => _playing = i);
   }
