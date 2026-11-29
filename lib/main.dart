@@ -21,7 +21,6 @@ import 'release_info_screen.dart';
 import 'select_screen.dart';
 import 'legal_screen.dart';
 import 'confirm_screen.dart';
-import 'viewpro_screen.dart';
 import 'rejection_fix_screen.dart';
 import 'verify_code_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -111,51 +110,47 @@ class _MyAppState extends State<MyApp> {
         fontFamily: 'SF Pro Display',
       ),
       home: const SplashScreen(),
-     routes: {
+      routes: {
         '/home':            (_) => const HomeScreen(),
-       '/login':           (_) => const LoginScreen(),
-       '/loading':         (_) => const HomeScreen(),
-       '/upload':          (_) => const PricingScreen(),
-       '/analytics':       (_) => const AnalyticsScreen(),
-       '/earnings':        (_) => const EarningsScreen(),
-       '/profile':         (_) => const ProfileScreen(),
-       '/dashboard':       (_) => const ReleasesScreen(),
-       '/tools':           (_) => const ToolsScreen(),
-       '/support':         (_) => const HomeScreen(),
-       '/releases':        (_) => const ReleasesScreen(),
-       '/pricing':         (_) => const PricingScreen(),
-       '/notifications':   (_) => const HomeScreen(),
-       '/payment-success': (_) => const PaymentSuccessScreen(),
-       '/agreement':       (_) => const AgreementScreen(),
-       '/upload-files':    (_) => const UploadScreen(),
-       '/release-info':    (_) => const ReleaseInfoScreen(),
-       '/select':          (_) => const SelectScreen(),
-       '/confirm':         (_) => const ConfirmScreen(),
-       '/rejection':       (_) => const RejectionScreen(),
-       '/legal':           (_) => const LegalScreen(),
-       '/rejection': (context) => const RejectionFixScreen(),
-       '/withdrawal':      (context) => WithdrawalScreen(),
-       '/viewpro': (context) {
-         final uid = ModalRoute.of(context)!.settings.arguments as String?;
-         return ViewProScreen(uid: uid ?? FirebaseAuth.instance.currentUser!.uid);
-       },
-      '/verify-code': (context) {
-               final args = ModalRoute.of(context)!.settings.arguments as Map;
-               return VerifyCodeScreen(
-                 uid: args['uid'],
-                 email: args['email'],
-                 name: args['name'],
-               );
-             },
-           },
+        '/login':           (_) => const LoginScreen(),
+        '/loading':         (_) => const HomeScreen(),
+        '/upload':          (_) => const PricingScreen(),
+        '/analytics':       (_) => const AnalyticsScreen(),
+        '/earnings':        (_) => const EarningsScreen(),
+        '/profile':         (_) => const ProfileScreen(),
+        '/dashboard':       (_) => const ReleasesScreen(),
+        '/tools':           (_) => const ToolsScreen(),
+        '/support':         (_) => const HomeScreen(),
+        '/releases':        (_) => const ReleasesScreen(),
+        '/pricing':         (_) => const PricingScreen(),
+        '/notifications':   (_) => const HomeScreen(),
+        '/payment-success': (_) => const PaymentSuccessScreen(),
+        '/agreement':       (_) => const AgreementScreen(),
+        '/upload-files':    (_) => const UploadScreen(),
+        '/release-info':    (_) => const ReleaseInfoScreen(),
+        '/select':          (_) => const SelectScreen(),
+        '/confirm':         (_) => const ConfirmScreen(),
+        '/rejection':       (_) => const RejectionScreen(),
+        '/legal':           (_) => const LegalScreen(),
+        '/rejection': (context) => const RejectionFixScreen(),
+        '/withdrawal':      (context) => WithdrawalScreen(),
+        '/verify-code': (context) {
+          final args = ModalRoute.of(context)!.settings.arguments as Map;
+          return VerifyCodeScreen(
+            uid: args['uid'],
+            email: args['email'],
+            name: args['name'],
           );
-        }
-      }
+        },
+      },
+    );
+  }
+}
 
-      // ════════════════════════════════════════════════════════════════════
-      //  SPLASH SCREEN
-      // ════════════════════════════════════════════════════════════════════
-      class SplashScreen extends StatefulWidget {
+// ════════════════════════════════════════════════════════════════════
+//  SPLASH SCREEN
+// ════════════════════════════════════════════════════════════════════
+class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -196,16 +191,17 @@ class _SplashScreenState extends State<SplashScreen>
 
     _ctrl.forward();
 
-       _goNext();
+    _goNext();
   }
-   Future<void> _goNext() async {
+
+  Future<void> _goNext() async {
     await Future.delayed(const Duration(milliseconds: 1800));
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
         pageBuilder: (_, __, ___) =>
-           VersionGate(
+            VersionGate(
               child: FirebaseAuth.instance.currentUser != null
                   ? const HomeScreen()
                   : const WelcomeScreen(),
@@ -216,6 +212,7 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
   }
+
   @override
   void dispose() {
     _ctrl.dispose();
@@ -547,4 +544,3 @@ class _WelcomeScreenState extends State<WelcomeScreen> with TickerProviderStateM
     );
   }
 }
-
