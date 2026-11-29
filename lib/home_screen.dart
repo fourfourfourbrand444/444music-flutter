@@ -13,9 +13,9 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart' show YoutubePlayer, YoutubePlayerController, YoutubePlayerParams;
-import 'now_playing_screen.dart' show NowPlayingScreen, kYtOrigin;
+import 'now_playing_screen.dart';
 import 'services/music_service.dart';
+import 'yt_player.dart';
 
 // ─── Style ──────────────────────────────────────────────────────────
 const _black = Color(0xFF000000);
@@ -154,6 +154,187 @@ const _palette = [
   [Color(0xFF56AB2F), Color(0xFF14430C)], [Color(0xFFFFD60A), Color(0xFF6B4A00)],
 ];
 
+class _Artist {
+  final String name, img;
+  final int plays;
+  final List<Song> songs;
+  _Artist(this.name, this.img, this.plays, this.songs);
+}
+
+// Horizontal pages with the next page peeking in, like the Boomplay lists.
+class _Pager extends StatefulWidget {
+  final int pages;
+  final double height;
+  final Widget Function(int page) builder;
+  const _Pager({required this.pages, required this.height, required this.builder});
+  @override
+  State<_Pager> createState() => _PagerState();
+}
+
+class _PagerState extends State<_Pager> {
+  final _pc = PageController(viewportFraction: 0.88);
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: widget.height,
+        child: PageView.builder(
+          controller: _pc,
+          padEnds: false,
+          itemCount: widget.pages,
+          itemBuilder: (_, i) => Padding(padding: const EdgeInsets.only(left: 16), child: widget.builder(i)),
+        ),
+      );
+}
+
+class _HotRow extends StatelessWidget {
+  final Song song;
+  final int rank;
+  final VoidCallback onTap;
+  const _HotRow({required this.song, required this.rank, required this.onTap});
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 64,
+          child: Row(children: [
+            SizedBox(width: 26, child: Text('$rank', textAlign: TextAlign.center, style: _ts(17, FontWeight.w700, rank <= 3 ? _gold : _t2, em: 0))),
+            const SizedBox(width: 8),
+            _Cover(song.artwork, size: 52, radius: 8),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _ts(15, FontWeight.w600, _white)),
+                const SizedBox(height: 3),
+                Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: _ts(13, FontWeight.w500, _t2, em: 0)),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.play_circle_outline_rounded, color: _gold, size: 28),
+            const SizedBox(width: 8),
+          ]),
+        ),
+      );
+}
+
+class _ArtistRow extends StatelessWidget {
+  final _Artist artist;
+  final int rank;
+  final VoidCallback onTap;
+  const _ArtistRow({required this.artist, required this.rank, required this.onTap});
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 72,
+          child: Row(children: [
+            SizedBox(width: 26, child: Text('$rank', textAlign: TextAlign.center, style: _ts(17, FontWeight.w700, rank <= 3 ? _gold : _t2, em: 0))),
+            const SizedBox(width: 10),
+            _Avatar(url: artist.img, size: 54),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(artist.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _ts(16, FontWeight.w700, _white)),
+                const SizedBox(height: 3),
+                Text('${formatCount(artist.plays)} streams · ${artist.songs.length} ${artist.songs.length == 1 ? 'song' : 'songs'}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: _ts(12.5, FontWeight.w500, _t2, em: 0)),
+              ]),
+            ),
+            const SizedBox(width: 8),
+          ]),
+        ),
+      );
+}
+
+// Artist profile: avatar, totals and every song we have for them.
+class _ArtistScreen extends StatefulWidget {
+  final _Artist artist;
+  const _ArtistScreen({required this.artist});
+  @override
+  State<_ArtistScreen> createState() => _ArtistScreenState();
+}
+
+class _ArtistScreenState extends State<_ArtistScreen> {
+  late List<Song> _songs = widget.artist.songs;
+
+  @override
+  void initState() {
+    super.initState();
+    _more();
+  }
+
+  Future<void> _more() async {
+    try {
+      final p = await MusicService.getSongs(sort: 'top', q: widget.artist.name, limit: 50);
+      if (!mounted) return;
+      final key = widget.artist.name.trim().toLowerCase();
+      final m = <String, Song>{for (final s in _songs) s.videoId: s};
+      for (final s in p.songs) {
+        if (s.videoId.isNotEmpty && s.title.trim().isNotEmpty && s.artist.trim().toLowerCase() == key) m[s.videoId] = s;
+      }
+      setState(() => _songs = (m.values.toList()..sort((a, b) => b.views.compareTo(a.views))));
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.of(context).padding.top;
+    final a = widget.artist;
+    final plays = _songs.fold<int>(0, (x, s) => x + s.views);
+    return Scaffold(
+      backgroundColor: _black,
+      body: ListView.builder(
+        padding: EdgeInsets.only(top: top + 8, bottom: 32),
+        itemCount: _songs.length + 1,
+        itemBuilder: (_, i) {
+          if (i == 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  child: Container(width: 38, height: 38, decoration: const BoxDecoration(color: _s2, shape: BoxShape.circle),
+                      child: const Icon(Icons.chevron_left_rounded, color: _white, size: 26)),
+                ),
+                const SizedBox(height: 18),
+                Center(child: _Avatar(url: a.img, size: 120)),
+                const SizedBox(height: 14),
+                Center(child: Text(a.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: _ts(26, FontWeight.w700, _white, em: -0.03))),
+                const SizedBox(height: 4),
+                Center(child: Text('${formatCount(plays)} streams · ${_songs.length} ${_songs.length == 1 ? 'song' : 'songs'}', style: _ts(14, FontWeight.w500, _t2, em: 0))),
+                const SizedBox(height: 16),
+                Center(
+                  child: GestureDetector(
+                    onTap: () => _openPlayer(context, _songs, 0),
+                    child: Container(
+                      height: 40, padding: const EdgeInsets.symmetric(horizontal: 22),
+                      decoration: BoxDecoration(color: _gold, borderRadius: BorderRadius.circular(999)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.play_arrow_rounded, color: _black, size: 20),
+                        const SizedBox(width: 4),
+                        Text('Play all', style: _ts(14, FontWeight.w700, _black, em: 0)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ]),
+            );
+          }
+          final n = i - 1;
+          return _SongRow(song: _songs[n], rank: n + 1, onTap: () => _openPlayer(context, _songs, n));
+        },
+      ),
+    );
+  }
+}
+
 // ════════════════════════════════════════════════════════════════════
 //  SHELL: header tabs, content, bottom bar, sidebar
 // ════════════════════════════════════════════════════════════════════
@@ -177,7 +358,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   StreamSubscription<String>? _tokenSub;
 
   List<Song> _top = [], _new = [], _all = [], _banner = [], _tn = [], _nn = [];
-  List<_PL> _hot = [], _genres = [], _artists = [];
+  List<_PL> _genres = [];
+  List<Song> _hotSongs = [];
+  List<_Artist> _topArtists = [];
   List<List<Color>> _pal = List.of(_palette);
 
   @override
@@ -276,13 +459,21 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     for (final s in [..._top, ..._new]) { m[s.videoId] = s; }
     _all = m.values.toList();
     _pal = _shuf(_palette);
-    _hot = _shuf([
-      _PL('Most Streamed', 'The biggest songs on 444Music', _byViews(_all).take(20).toList()),
-      _PL('New Arrivals', 'Fresh releases', _new.take(20).toList()),
-      _PL('Rising Now', 'New songs getting streams', _byViews(_new).take(15).toList()),
-    ]);
+    final hot = _byViews(_all).take(25).toList();
+    _hotSongs = hot.length >= 5 ? hot.take(hot.length ~/ 5 * 5).toList() : hot;
     _genres = _group((s) => s.genre).map((e) => _PL('${e.key} Hits', 'Top ${e.key} songs', _byViews(e.value))).toList();
-    _artists = _group((s) => s.artist).map((e) => _PL('${e.key} Essentials', 'The best of ${e.key}', _byViews(e.value))).toList();
+    final am = <String, List<Song>>{};
+    for (final s in _all) {
+      final k = s.artist.trim().toLowerCase();
+      if (k.isNotEmpty) am.putIfAbsent(k, () => []).add(s);
+    }
+    _topArtists = am.values.map((l) {
+      final sorted = _byViews(l);
+      final img = sorted.firstWhere((x) => x.artwork.isNotEmpty, orElse: () => sorted.first).artwork;
+      return _Artist(sorted.first.artist.trim(), img, sorted.fold<int>(0, (a, s) => a + s.views), sorted);
+    }).toList()
+      ..sort((a, b) => b.plays.compareTo(a.plays));
+    _topArtists = _topArtists.take(12).toList();
     final seen = <String>{};
     _banner = _shuf([..._shuf(_top.take(12).toList()).take(3), ..._shuf(_new.take(12).toList()).take(3)])
         .where((s) => seen.add(s.videoId)).take(5).toList();
@@ -302,6 +493,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   void _openList(_PL p) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _PlaylistScreen(pl: p)));
+  void _openArtist(_Artist a) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _ArtistScreen(artist: a)));
   void _openSearch() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _SearchScreen()));
 
   Future<void> _back() async {
@@ -460,17 +652,33 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       padding: EdgeInsets.only(top: 6, bottom: 28 + MediaQuery.of(context).padding.bottom),
       children: [
         if (_banner.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _Banner(songs: _banner, topIds: topIds, pal: _pal)),
-        _secHead('Hotlist'),
-        _hList(196, _hot.length, (i) => _plCard(_hot[i])),
+        if (_hotSongs.isNotEmpty) ...[
+          _secHead('Hot', onMore: () => setState(() => _tab = 1)),
+          _Pager(
+            pages: (_hotSongs.length / 5).ceil(),
+            height: 5 * 64.0,
+            builder: (p) => Column(children: [
+              for (int k = p * 5; k < min(p * 5 + 5, _hotSongs.length); k++)
+                _HotRow(song: _hotSongs[k], rank: k + 1, onTap: () => _openPlayer(context, _hotSongs, k)),
+            ]),
+          ),
+        ],
         _secHead('Trending Now', onMore: () => setState(() => _tab = 1)),
         _hList(180, _tn.length, (i) => _songCard(_tn, i)),
         if (_genres.isNotEmpty) ...[
           _secHead('Genre Playlists'),
           _hList(198, _genres.length, (i) => _flyer(_genres[i], i)),
         ],
-        if (_artists.isNotEmpty) ...[
-          _secHead('Artist Spotlights'),
-          _hList(196, _artists.length, (i) => _plCard(_artists[i])),
+        if (_topArtists.isNotEmpty) ...[
+          _secHead('Top Artists'),
+          _Pager(
+            pages: (_topArtists.length / 3).ceil(),
+            height: 3 * 72.0,
+            builder: (p) => Column(children: [
+              for (int k = p * 3; k < min(p * 3 + 3, _topArtists.length); k++)
+                _ArtistRow(artist: _topArtists[k], rank: k + 1, onTap: () => _openArtist(_topArtists[k])),
+            ]),
+          ),
         ],
         _secHead('New Releases'),
         _hList(180, _nn.length, (i) => _songCard(_nn, i)),
@@ -666,7 +874,6 @@ class _Banner extends StatefulWidget {
 class _BannerState extends State<_Banner> {
   final _pc = PageController();
   int _page = 0, _playing = -1;
-  YoutubePlayerController? _yc;
   Timer? _t;
 
   @override
@@ -688,27 +895,19 @@ class _BannerState extends State<_Banner> {
   @override
   void dispose() {
     _t?.cancel();
-    _yc?.close();
     _pc.dispose();
     super.dispose();
   }
 
-  void _stop() { _yc?.close(); _yc = null; _playing = -1; }
+  void _stop() { _playing = -1; }
 
-  void _play(int i) {
-    _yc?.close();
-    _yc = YoutubePlayerController.fromVideoId(
-      videoId: widget.songs[i].videoId, autoPlay: true,
-      params: YoutubePlayerParams(showFullscreenButton: true, strictRelatedVideos: true, origin: kYtOrigin),
-    );
-    setState(() => _playing = i);
-  }
+  void _play(int i) => setState(() => _playing = i);
 
   Widget _slide(int i, double w, double h) {
     final s = widget.songs[i];
-    if (i == _playing && _yc != null) {
+    if (i == _playing) {
       return Stack(children: [
-        Positioned.fill(child: Container(color: _black, child: YoutubePlayer(controller: _yc!, aspectRatio: w / h))),
+        Positioned.fill(child: Container(color: _black, child: YtPlayer(videoId: s.videoId, onEnded: () { if (mounted) setState(_stop); }, onError: (_) { if (mounted) setState(_stop); }))),
         Positioned(
           top: 8, right: 8,
           child: GestureDetector(
