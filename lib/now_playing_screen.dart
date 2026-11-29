@@ -1,13 +1,14 @@
 // lib/now_playing_screen.dart
 // 444Music: Now Playing (YouTube video player, auto-plays next song, up-next list).
-import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'services/music_service.dart';
+import 'yt_player.dart';
+
+export 'yt_player.dart' show kYtOrigin;
 
 const _black = Color(0xFF000000);
 const _s1 = Color(0xFF1C1C1E);
@@ -15,10 +16,6 @@ const _s2 = Color(0xFF2C2C2E);
 const _white = Color(0xFFFFFFFF);
 const _t2 = Color(0x9EEBEBF5);
 const _gold = Color(0xFFFFD60A);
-
-// YouTube now refuses embeds from a page that claims to be youtube.com (error 152)
-// or has no origin (error 153). This origin makes the player load.
-const kYtOrigin = 'https://www.youtube-nocookie.com';
 
 TextStyle _ts(double size, FontWeight w, Color c, {double em = -0.01, double? height}) =>
     GoogleFonts.inter(fontSize: size, fontWeight: w, color: c, letterSpacing: size * em, height: height, decoration: TextDecoration.none);
@@ -39,8 +36,6 @@ class NowPlayingScreen extends StatefulWidget {
 
 class _NowPlayingScreenState extends State<NowPlayingScreen> {
   late int _i;
-  late final YoutubePlayerController _c;
-  StreamSubscription? _sub;
   int _handled = -1;
   bool _failed = false;
 
@@ -49,34 +44,21 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     super.initState();
     SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent));
     _i = widget.index;
-    _c = YoutubePlayerController.fromVideoId(
-      videoId: widget.queue[_i].videoId,
-      autoPlay: true,
-      params: const YoutubePlayerParams(showFullscreenButton: true, strictRelatedVideos: true, origin: kYtOrigin),
-    );
-    _sub = _c.listen((v) {
-      if (v.error != YoutubeError.none) {
-        if (mounted && !_failed) setState(() => _failed = true);
-        return;
-      }
-      if (v.playerState == PlayerState.ended && _handled != _i) {
-        _handled = _i;
-        _go(_i + 1);
-      }
-    });
+  }
+
+  void _ended() {
+    if (_handled == _i) return;
+    _handled = _i;
+    _go(_i + 1);
+  }
+
+  void _onErr(int code) {
+    if (mounted && !_failed) setState(() => _failed = true);
   }
 
   void _go(int n) {
     if (!mounted || n < 0 || n >= widget.queue.length) return;
     setState(() { _i = n; _failed = false; });
-    _c.loadVideoById(videoId: widget.queue[n].videoId);
-  }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    _c.close();
-    super.dispose();
   }
 
   Future<void> _openYoutube(Song s) async {
@@ -131,7 +113,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             ]),
           ),
           // Full-width player: always at least 200 px tall on phones (YouTube rule).
-          AspectRatio(aspectRatio: 16 / 9, child: YoutubePlayer(controller: _c, aspectRatio: 16 / 9)),
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: YtPlayer(videoId: s.videoId, onEnded: _ended, onError: _onErr),
+          ),
           if (_failed)
             Container(
               width: double.infinity,
@@ -156,6 +141,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 Text(s.title, style: _ts(24, FontWeight.w700, _white, em: -0.03, height: 1.15)),
                 const SizedBox(height: 6),
                 Text('${s.artist}  ·  ${_fmt(s.views)} streams', style: _ts(14, FontWeight.w600, _gold, em: 0)),
+                const SizedBox(height: 14),
+                Align(alignment: Alignment.centerLeft, child: _pill('Watch on YouTube', () => _openYoutube(s))),
                 if (next.isNotEmpty) ...[
                   const SizedBox(height: 26),
                   Text('Up next', style: _ts(20, FontWeight.w700, _white, em: -0.02)),
