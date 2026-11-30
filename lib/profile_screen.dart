@@ -177,7 +177,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _signOutToLogin() async {
     await _auth.signOut();
-    if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    if (mounted) Navigator.of(context).pushNamedAndRemoveUntil('/login', (r) => false);
   }
 
   // ── load ────────────────────────────────────────────────────────
