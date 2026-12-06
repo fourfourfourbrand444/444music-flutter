@@ -1,8 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════
 //  444MUSIC — Pricing Screen
-//  Rebuilt to mirror pricing.html: iOS-style grouped surfaces, large
-//  title, white featured "Single" card, yellow compare panel and a
-//  yellow closing banner. No promo.
+//  Mirrors pricing.html: iOS-style grouped surfaces, large title,
+//  white featured "Single" card, yellow compare panel and a yellow
+//  closing banner. No promo.
+//  Synced with the web: 95% royalties, EP / Album at GHC 79.99, new
+//  features (Smartlinks & pre-save, Promotional canvas, playlist
+//  placement, media monetization) and the new compare row.
 //  Backend calls, routes and the payment flow are UNCHANGED.
 // ═══════════════════════════════════════════════════════════════════
 import 'dart:async';
@@ -130,7 +133,7 @@ Widget _pad(Widget child) => Center(
       ),
     );
 
-// ─── PLAN DATA ────────────────────────────────────────────────────────
+// ─── PLAN DATA — mirrors the cards in pricing.html ───────────────────
 enum _BtnStyle { outline, solid }
 
 class _Plan {
@@ -170,7 +173,7 @@ const _plans = [
       'Unlimited draft uploads',
       '100+ digital stores',
       'Free ISRC & UPC',
-      'Keep 100% of royalties',
+      'Keep 95% of royalties',
       'Artist dashboard & basic analytics',
     ],
   ),
@@ -189,9 +192,13 @@ const _plans = [
       '1 single release (1–2 tracks)',
       'Spotify, Apple Music, TikTok & 100+ stores',
       'Free ISRC & UPC',
-      'Keep 100% of royalties',
+      'Keep 95% of royalties',
       '5–7 day delivery',
       'Cover art review & analytics',
+      'Smartlinks & pre-save pages',
+      'Promotional canvas',
+      '444Music playlist placement',
+      'Media monetization: YouTube, TikTok, Facebook & more',
     ],
   ),
   _Plan(
@@ -201,15 +208,19 @@ const _plans = [
     period: 'One-time per project',
     btnLabel: 'Release project',
     route: '',
-    amountGHS: 69.99,
+    amountGHS: 79.99,
     style: _BtnStyle.outline,
     features: [
       'Up to 20 tracks',
       '100+ stores worldwide',
       'Free ISRC for every track + UPC',
-      'Keep 100% of royalties',
+      'Keep 95% of royalties',
       'Priority 3–5 day delivery',
       'Full royalty reports & priority support',
+      'Smartlinks & pre-save pages',
+      'Promotional canvas',
+      '444Music playlist placement',
+      'Media monetization: YouTube, TikTok, Facebook & more',
     ],
   ),
 ];
@@ -231,7 +242,7 @@ const _faqs = [
   ),
   _FAQ(
     q: 'Do you take any percentage of my royalties?',
-    a: 'Never. You keep 100% of all streaming royalties across every store. Our revenue comes from the one-time plan fees only.',
+    a: 'Never. You keep 95% of all streaming royalties across every store. Our revenue comes from the one-time plan fees only.',
   ),
   _FAQ(
     q: 'Can I upgrade my plan later?',
@@ -455,7 +466,7 @@ class _PricingScreenState extends State<PricingScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            'Upload once, reach 100+ stores and keep every cent you earn.',
+            'Upload once, reach 100+ stores and keep up to 100% of what you earn.',
             textAlign: TextAlign.center,
             style: _ts(17, FontWeight.w400, _label2, h: 1.4),
           ),
@@ -1007,11 +1018,12 @@ class _ComparePanel extends StatelessWidget {
   static const _head = ['Feature', 'Starter', 'Single', 'EP / Album'];
   static const _rows = [
     ['Store distribution', '100+', '100+', '100+'],
-    ['Royalty split', '100%', '100%', '100%'],
+    ['Royalty split', '100%', '95%', '95%'],
     ['Releases', '1', '1 single', '1 project'],
     ['Free ISRC & UPC', 'yes', 'yes', 'yes'],
     ['Analytics', 'Basic', 'Standard', 'Advanced'],
     ['Support', 'Community', 'Email', 'Priority'],
+    ['Promo & monetization tools', '—', 'Included', 'Included'],
   ];
 
   @override
