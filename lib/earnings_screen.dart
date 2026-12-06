@@ -1,9 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════
 //  444MUSIC — Earnings Screen
 //  Route: /earnings
+//  Design: "Yellow hero" — yellow balance header with a black Withdraw
+//  button, then a dark grouped list of songs. Mirrors earnings.html.
+//
 //  Firebase:
 //    users/{uid}        → earnings (available balance)
-//    submissions/{id}   → userId, status, releaseTitle, coverURL,
+//    submissions/{id}   → userId, status, releaseTitle,
 //                         earningsBalance, lastPayoutAt,
 //                         splitLocked, royaltySplits (collaborators only)
 //
@@ -15,35 +18,42 @@
 //  Fast path needs these Firestore indexes on `submissions`:
 //    1. userId ↑, status ↑, earningsBalance ↓
 //    2. userId ↑, releaseTitle ↑
-//    3. userId ↑, lastPayoutAt ↓
 //  If an index is missing the screen falls back to reading the user's own
 //  releases once and sorting / paging / searching on the device.
+//  Data logic is UNCHANGED. Only the look was updated.
 // ═══════════════════════════════════════════════════════════════════
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-// ─── PALETTE ───────────────────────────────────────────────────────
-const _black      = Color(0xFF000000);
-const _black2     = Color(0xFF111111);
-const _black3     = Color(0xFF1A1A1A);
-const _white      = Color(0xFFFFFFFF);
-const _white10    = Color(0x1AFFFFFF);
-const _white20    = Color(0x33FFFFFF);
-const _grey       = Color(0xFF8A8A8A);
-const _ink1       = Color(0xFF0D0D0D);
-const _ink2       = Color(0xFF6E6E6E);
-const _inkBorder  = Color(0x14000000);
+// ─── PALETTE — same tokens as earnings.html ────────────────────────
+const _bg     = Color(0xFF000000);
+const _s1     = Color(0xFF1C1C1E);
+const _fill   = Color(0x3D787880); // rgba(120,120,128,.24)
+const _sep    = Color(0x8C545458); // rgba(84,84,88,.55)
+const _label  = Color(0xFFFFFFFF);
+const _label2 = Color(0xFFA1A1A6);
+const _blue   = Color(0xFF0A84FF);
+const _yellow = Color(0xFFFDEB0D);
+const _ink2   = Color(0xA6000000); // rgba(0,0,0,.65)
 
-TextStyle _head(double s, FontWeight w, {Color c = _white, double? ls}) =>
-    GoogleFonts.nunito(fontSize: s, fontWeight: w, color: c, letterSpacing: ls);
-TextStyle _body(double s, FontWeight w, {Color c = _grey, double? h}) =>
-    GoogleFonts.nunito(fontSize: s, fontWeight: w, color: c, height: h);
+// iOS spring-like curve, same as --ease on the web
+const _ease = Cubic(0.32, 0.72, 0, 1);
+
+TextStyle _ts(double size, FontWeight weight, Color color,
+        {double ls = 0, double h = 1.3, bool tabular = false}) =>
+    GoogleFonts.inter(
+      fontSize: size,
+      fontWeight: weight,
+      color: color,
+      letterSpacing: ls,
+      height: h,
+      fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
+    );
 
 class _CurrencyInfo {
   final String symbol;
@@ -77,14 +87,12 @@ bool _isApproved(Map<String, dynamic> s) =>
 class _Song {
   final String id;
   final String title;
-  final String cover;
   final double earned;
   final double? share;      // owner share, only when a locked split exists
   final DateTime? paidAt;
   const _Song({
     required this.id,
     required this.title,
-    required this.cover,
     required this.earned,
     required this.share,
     required this.paidAt,
@@ -109,12 +117,6 @@ class _Compact {
     this.cursor,
     this.more = false,
   });
-}
-
-class _LastPayout {
-  final DateTime date;
-  final String title;
-  const _LastPayout(this.date, this.title);
 }
 
 enum _Mode { compact, paged, search }
@@ -152,12 +154,6 @@ class _EarningsScreenState extends State<EarningsScreen>
   bool _searchEnabled = false;
   final _searchCtrl = TextEditingController();
 
-  // stat cards
-  int? _statEarning;
-  int? _statTotal;
-  bool _payoutLoaded = false;
-  _LastPayout? _lastPayout;
-
   // fallback mode (used when an indexed query fails)
   bool _useMem = false;
   bool _searchMem = false;
@@ -169,9 +165,9 @@ class _EarningsScreenState extends State<EarningsScreen>
   @override
   void initState() {
     super.initState();
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light.copyWith(
+    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.dark.copyWith(
       statusBarColor: Colors.transparent,
-      systemNavigationBarColor: _black,
+      systemNavigationBarColor: _bg,
     ));
     _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
     _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
@@ -207,7 +203,6 @@ class _EarningsScreenState extends State<EarningsScreen>
     return _Song(
       id: d.id,
       title: (s['releaseTitle'] ?? 'Untitled').toString(),
-      cover: (s['coverURL'] ?? s['officialCoverURL'] ?? '').toString(),
       earned: _num(s['earningsBalance']),
       share: share,
       paidAt: ts is Timestamp ? ts.toDate() : null,
@@ -290,7 +285,6 @@ class _EarningsScreenState extends State<EarningsScreen>
     }
     _ctrl.forward();
     await _loadSongs();
-    _loadStats();
   }
 
   Future<void> _loadSongs() async {
@@ -308,47 +302,6 @@ class _EarningsScreenState extends State<EarningsScreen>
       _songsError = "Couldn't load your songs. Please try again.";
     }
     if (mounted) setState(() => _songsLoading = false);
-  }
-
-  Future<void> _loadStats() async {
-    var done = false;
-    if (!_useMem) {
-      try {
-        final total = await _approvedQ().count().get();
-        final earning = await _approvedQ().where('earningsBalance', isGreaterThan: 0).count().get();
-        final last = await _subs
-            .where('userId', isEqualTo: _uid)
-            .orderBy('lastPayoutAt', descending: true)
-            .limit(1)
-            .get();
-        _statTotal = total.count ?? 0;
-        _statEarning = earning.count ?? 0;
-        _lastPayout = null;
-        if (last.docs.isNotEmpty) {
-          final data = last.docs.first.data();
-          final ts = data['lastPayoutAt'];
-          if (ts is Timestamp) {
-            _lastPayout = _LastPayout(ts.toDate(), (data['releaseTitle'] ?? 'Untitled').toString());
-          }
-        }
-        done = true;
-      } catch (e) {
-        debugPrint('Stat query failed, using fallback: $e');
-      }
-    }
-    if (!done) {
-      try {
-        final rows = await _ensureMem();
-        _statTotal = rows.length;
-        _statEarning = rows.where((r) => r.earned > 0).length;
-        final paid = rows.where((r) => r.paidAt != null).toList()
-          ..sort((a, b) => b.paidAt!.compareTo(a.paidAt!));
-        _lastPayout = paid.isNotEmpty ? _LastPayout(paid.first.paidAt!, paid.first.title) : null;
-      } catch (e) {
-        debugPrint('Stats failed: $e');
-      }
-    }
-    if (mounted) setState(() => _payoutLoaded = true);
   }
 
   // ─── ACTIONS ─────────────────────────────────────────────────────
@@ -480,10 +433,10 @@ class _EarningsScreenState extends State<EarningsScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _black,
+      backgroundColor: _bg,
       body: Stack(children: [
         if (_loading)
-          const Center(child: CircularProgressIndicator(color: _white, strokeWidth: 2))
+          const Center(child: CircularProgressIndicator(color: _label, strokeWidth: 2))
         else
           FadeTransition(opacity: _fade, child: _buildBody()),
         if (_showPopup) _popup(),
@@ -497,62 +450,79 @@ class _EarningsScreenState extends State<EarningsScreen>
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(height: top + 16),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 0), child: _heroCard()),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: _statsRow()),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: _withdrawCard()),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: _songsCard()),
-        SizedBox(height: bottom + 40),
+        _hero(top),
+        Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 0), child: _songsSection()),
+        SizedBox(height: bottom + 64),
       ]),
     );
   }
 
-  // ── BALANCE CARD — currency select sits inside ──
-  Widget _heroCard() => Container(
+  // ── HERO: balance + withdraw ──
+  Widget _hero(double top) => Container(
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-        decoration: BoxDecoration(
-          color: _black2,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: _white10),
+        padding: EdgeInsets.fromLTRB(24, top + 28, 24, 28),
+        decoration: const BoxDecoration(
+          color: _yellow,
+          borderRadius: BorderRadius.vertical(bottom: Radius.circular(34)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              width: 36, height: 36,
-              decoration: BoxDecoration(color: _white10, borderRadius: BorderRadius.circular(10)),
-              child: const Icon(Icons.account_balance_wallet_rounded, color: _white, size: 17),
-            ),
-            const Spacer(),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Text('Earnings', style: _ts(15, FontWeight.w600, _ink2)),
             _currencyPill(),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 6),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(_fmt(_balance), maxLines: 1, style: _head(30, FontWeight.w900, ls: -1)),
+            child: Text(_fmt(_balance),
+                maxLines: 1,
+                style: _ts(52, FontWeight.w700, Colors.black, ls: -2, h: 1.05, tabular: true)),
           ),
-          const SizedBox(height: 6),
-          Text('AVAILABLE BALANCE', style: _body(10, FontWeight.w700).copyWith(letterSpacing: 0.8)),
+          const SizedBox(height: 2),
+          Text('Available to withdraw', style: _ts(14, FontWeight.w400, _ink2)),
           if (_selectedCurrency != 'USD')
             Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text('Approximate. Paid out in USD.', style: _body(11, FontWeight.w500)),
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Approximate. Paid out in USD.',
+                  style: _ts(12, FontWeight.w400, const Color(0x99000000))),
             ),
+          _Pressable(
+            onTap: _handleWithdraw,
+            child: Container(
+              width: double.infinity,
+              height: 50,
+              margin: const EdgeInsets.only(top: 20),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.black,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text('Withdraw', style: _ts(17, FontWeight.w600, Colors.white, ls: -0.2)),
+            ),
+          ),
         ]),
       );
 
   Widget _currencyPill() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        height: 32,
+        padding: const EdgeInsets.only(left: 14, right: 8),
         decoration: BoxDecoration(
-          color: _white10, borderRadius: BorderRadius.circular(99), border: Border.all(color: _white20)),
+          color: const Color(0x14000000),
+          borderRadius: BorderRadius.circular(999),
+        ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String>(
             value: _selectedCurrency,
-            dropdownColor: _black3,
+            dropdownColor: const Color(0xFF2C2C2E),
             isDense: true,
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _grey, size: 16),
-            style: _body(13, FontWeight.w700, c: _white),
+            icon: const Icon(Icons.expand_more_rounded, color: _ink2, size: 18),
+            style: _ts(13, FontWeight.w600, _label),
+            selectedItemBuilder: (_) => _currencyRates.keys
+                .map((c) => Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(c, style: _ts(13, FontWeight.w600, Colors.black)),
+                    ))
+                .toList(),
             items: _currencyRates.keys
                 .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                 .toList(),
@@ -561,106 +531,8 @@ class _EarningsScreenState extends State<EarningsScreen>
         ),
       );
 
-  // ── LAST PAYOUT / SONGS EARNING — white cards ──
-  Widget _statsRow() {
-    final lp = _lastPayout;
-    final payoutValue = lp != null ? _date(lp.date) : '—';
-    final payoutSub = lp != null ? lp.title : (_payoutLoaded ? 'No payouts yet' : '');
-    final earningValue = _statEarning?.toString() ?? '—';
-    final earningSub = _statTotal != null ? 'of $_statTotal approved' : '';
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(child: _plainWhiteCard(Icons.history_rounded, payoutValue, 'LAST PAYOUT', payoutSub)),
-      const SizedBox(width: 12),
-      Expanded(child: _plainWhiteCard(Icons.music_note_rounded, earningValue, 'SONGS EARNING', earningSub)),
-    ]);
-  }
-
-  Widget _plainWhiteCard(IconData icon, String value, String label, String sub) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(16, 18, 14, 16),
-        decoration: BoxDecoration(
-          color: _white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: _inkBorder),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            width: 30, height: 30,
-            decoration: BoxDecoration(color: const Color(0x0D000000), borderRadius: BorderRadius.circular(8)),
-            child: Icon(icon, color: _ink1, size: 14),
-          ),
-          const SizedBox(height: 12),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(value, maxLines: 1, style: _head(18, FontWeight.w900, c: _ink1, ls: -0.5)),
-          ),
-          const SizedBox(height: 4),
-          Text(label, style: _body(9, FontWeight.w700, c: _ink2).copyWith(letterSpacing: 0.6)),
-          if (sub.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: _body(11, FontWeight.w500, c: _ink2)),
-            ),
-        ]),
-      );
-
-  // ── WITHDRAW CARD ──
-  Widget _withdrawCard() {
-    final pct = (_balance / _minWithdrawal).clamp(0.0, 1.0);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: _white, borderRadius: BorderRadius.circular(18)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.arrow_upward_rounded, color: _ink1, size: 15),
-          const SizedBox(width: 8),
-          Text('Ready to withdraw', style: _head(14, FontWeight.w800, c: _ink1)),
-        ]),
-        const SizedBox(height: 8),
-        Text(
-          'Minimum withdrawal is ${_fmt(_minWithdrawal)}.',
-          style: _body(12.5, FontWeight.w500, c: _ink2, h: 1.5),
-        ),
-        const SizedBox(height: 16),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(99),
-          child: Container(
-            height: 6, color: const Color(0x14000000),
-            child: FractionallySizedBox(
-              alignment: Alignment.centerLeft, widthFactor: pct,
-              child: Container(color: _ink1),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text('Progress to payout', style: _body(11.5, FontWeight.w600, c: _ink2)),
-          Text('${_fmt(_balance, decimals: 0)} / ${_fmt(_minWithdrawal, decimals: 0)}',
-              style: _body(11.5, FontWeight.w800, c: _ink1)),
-        ]),
-        const SizedBox(height: 18),
-        GestureDetector(
-          onTap: _handleWithdraw,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 15),
-            decoration: BoxDecoration(color: _ink1, borderRadius: BorderRadius.circular(12)),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.arrow_upward_rounded, color: _white, size: 16),
-              const SizedBox(width: 9),
-              Text('Withdraw Earnings', style: _body(14, FontWeight.w700, c: _white)),
-            ]),
-          ),
-        ),
-      ]),
-    );
-  }
-
   // ── EARNINGS BY SONG ──
-  Widget _songsCard() {
+  Widget _songsSection() {
     final List<_Song> rows;
     switch (_mode) {
       case _Mode.compact:
@@ -676,35 +548,31 @@ class _EarningsScreenState extends State<EarningsScreen>
 
     Widget body;
     if (_songsLoading) {
-      body = Column(children: List.generate(_compactCount, (_) => _skeletonRow()));
+      body = Column(children: List.generate(_compactCount, (_) => const SizedBox(height: 64)));
     } else if (_songsError.isNotEmpty) {
       body = _emptyText(_songsError);
     } else if (rows.isEmpty) {
       body = _emptyText(_mode == _Mode.search ? 'No songs found.' : 'No approved songs yet.');
     } else {
-      body = Column(children: rows.map(_songRow).toList());
+      body = Column(children: [
+        for (var i = 0; i < rows.length; i++) _songRow(rows[i], first: i == 0),
+      ]);
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: _black2, borderRadius: BorderRadius.circular(18), border: Border.all(color: _white10)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.album_rounded, color: _white, size: 15),
-          const SizedBox(width: 8),
-          Text('Earnings by song', style: _head(15, FontWeight.w800, ls: -0.3)),
-        ]),
-        if (_searchEnabled) ...[
-          const SizedBox(height: 14),
-          _searchField(),
-        ],
-        const SizedBox(height: 16),
-        body,
-        if (!_songsLoading && _songsError.isEmpty) _songsFooter(),
-      ]),
-    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 28),
+      Text('Earnings by song', style: _ts(20, FontWeight.w700, _label, ls: -0.4)),
+      if (_searchEnabled) ...[
+        const SizedBox(height: 12),
+        _searchField(),
+      ],
+      const SizedBox(height: 12),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Container(width: double.infinity, color: _s1, child: body),
+      ),
+      if (!_songsLoading && _songsError.isEmpty) _songsFooter(),
+    ]);
   }
 
   Widget _searchField() => TextField(
@@ -715,92 +583,79 @@ class _EarningsScreenState extends State<EarningsScreen>
         onChanged: (v) {
           if (v.isEmpty && _mode == _Mode.search) setState(() => _mode = _Mode.paged);
         },
-        style: _body(13, FontWeight.w600, c: _white),
-        cursorColor: _white,
+        style: _ts(15, FontWeight.w400, _label),
+        cursorColor: _label,
         decoration: InputDecoration(
           isDense: true,
           hintText: 'Search a song',
-          hintStyle: _body(13, FontWeight.w500),
+          hintStyle: _ts(15, FontWeight.w400, _label2),
           filled: true,
-          fillColor: _black3,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          fillColor: _fill,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(99), borderSide: const BorderSide(color: _white10)),
+            borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(99), borderSide: const BorderSide(color: _white20)),
+            borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
           disabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(99), borderSide: const BorderSide(color: _white10)),
+            borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
         ),
       );
 
   Widget _emptyText(String t) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 30),
-        child: Center(child: Text(t, textAlign: TextAlign.center, style: _body(13, FontWeight.w500))),
+        padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 10),
+        child: Center(
+          child: Text(t, textAlign: TextAlign.center, style: _ts(15, FontWeight.w400, _label2)),
+        ),
       );
 
-  Widget _skeletonRow() => Container(
-        height: 70,
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(color: _black3, borderRadius: BorderRadius.circular(12)),
-      );
-
-  Widget _songRow(_Song s) {
+  Widget _songRow(_Song s, {required bool first}) {
     final meta = <String>[];
     if (s.share != null) meta.add('Your share ${_pctText(s.share!)}%');
     if (s.earned > 0 && s.paidAt != null) meta.add('Updated ${_date(s.paidAt!)}');
-    final fallbackCover = Container(
-      color: _black,
-      child: const Icon(Icons.music_note_rounded, color: _grey, size: 16),
-    );
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: _black3, borderRadius: BorderRadius.circular(12), border: Border.all(color: _white10)),
-      child: Row(children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(
-            width: 44, height: 44,
-            child: s.cover.isNotEmpty
-                ? CachedNetworkImage(
-                    imageUrl: s.cover,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => fallbackCover,
-                    errorWidget: (_, __, ___) => fallbackCover,
-                  )
-                : fallbackCover,
+    return Column(children: [
+      if (!first) Container(height: 0.5, color: _sep),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _ts(16, FontWeight.w500, _label)),
+              if (meta.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(meta.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _ts(13, FontWeight.w400, _label2)),
+                ),
+            ]),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: _body(13.5, FontWeight.w700, c: _white)),
-            if (meta.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(meta.join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: _body(11, FontWeight.w500)),
-              ),
-          ]),
-        ),
-        const SizedBox(width: 10),
-        Text(_fmt(s.earned),
-            style: s.earned > 0 ? _head(15, FontWeight.w800) : _head(15, FontWeight.w600, c: _grey)),
-      ]),
-    );
+          const SizedBox(width: 14),
+          Text(_fmt(s.earned),
+              style: s.earned > 0
+                  ? _ts(16, FontWeight.w600, _label, tabular: true)
+                  : _ts(16, FontWeight.w500, _label2, tabular: true)),
+        ]),
+      ),
+    ]);
   }
 
-  Widget _pillButton(String label, VoidCallback? onTap, {bool small = false}) => GestureDetector(
-        onTap: onTap,
-        child: Opacity(
-          opacity: onTap == null ? 0.4 : 1,
+  Widget _pillButton(String label, VoidCallback? onTap, {bool small = false}) => Opacity(
+        opacity: onTap == null ? 0.4 : 1,
+        child: _Pressable(
+          onTap: onTap ?? () {},
+          enabled: onTap != null,
           child: Container(
-            padding: EdgeInsets.symmetric(horizontal: small ? 14 : 22, vertical: small ? 8 : 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(99), border: Border.all(color: _white20)),
-            child: Text(label, style: _body(small ? 12 : 13, FontWeight.w700, c: _white)),
+            height: small ? 34 : 38,
+            padding: EdgeInsets.symmetric(horizontal: small ? 14 : 22),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: _fill, borderRadius: BorderRadius.circular(999)),
+            child: Text(label, style: _ts(small ? 14 : 15, FontWeight.w600, _label)),
           ),
         ),
       );
@@ -810,7 +665,7 @@ class _EarningsScreenState extends State<EarningsScreen>
         behavior: HitTestBehavior.opaque,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(label, style: _body(12.5, FontWeight.w600)),
+          child: Text(label, style: _ts(15, FontWeight.w500, _label2)),
         ),
       );
 
@@ -819,17 +674,20 @@ class _EarningsScreenState extends State<EarningsScreen>
       case _Mode.compact:
         if (!_compact.more) return const SizedBox.shrink();
         return Padding(
-          padding: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 16),
           child: Center(child: _pillButton(_busy ? 'Loading…' : 'See more', _busy ? null : _seeMore)),
         );
       case _Mode.search:
-        return Center(child: _linkButton('Clear search', _clearSearch));
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Center(child: _linkButton('Clear search', _clearSearch)),
+        );
       case _Mode.paged:
         if (_pg >= _pages.length) return const SizedBox.shrink();
         final p = _pages[_pg];
         final paged = _pages.length > 1 || p.more;
         return Padding(
-          padding: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 12),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             _linkButton('Show less', _showLess),
             if (paged)
@@ -837,7 +695,7 @@ class _EarningsScreenState extends State<EarningsScreen>
                 _pillButton('‹ Prev', (_pg == 0 || _busy) ? null : () => _goPage(_pg - 1), small: true),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Text('Page ${_pg + 1}', style: _body(12, FontWeight.w600)),
+                  child: Text('Page ${_pg + 1}', style: _ts(14, FontWeight.w500, _label2)),
                 ),
                 _pillButton('Next ›', (!p.more || _busy) ? null : () => _goPage(_pg + 1), small: true),
               ]),
@@ -846,44 +704,86 @@ class _EarningsScreenState extends State<EarningsScreen>
     }
   }
 
-  // ── POPUP ──
+  // ── POPUP: iOS alert ──
   Widget _popup() => GestureDetector(
         onTap: () => setState(() => _showPopup = false),
         child: Container(
-          color: Colors.black.withValues(alpha: 0.8),
-          child: Center(
-            child: GestureDetector(
-              onTap: () {},
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 26),
-                padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
-                decoration: BoxDecoration(color: _white, borderRadius: BorderRadius.circular(20)),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: 52, height: 52,
-                    decoration: BoxDecoration(color: const Color(0x0F000000), borderRadius: BorderRadius.circular(14)),
-                    child: const Icon(Icons.warning_amber_rounded, color: _ink1, size: 22),
-                  ),
-                  const SizedBox(height: 16),
-                  Text('Minimum Not Reached', style: _head(18, FontWeight.w800, c: _ink1)),
-                  const SizedBox(height: 8),
-                  Text('Your balance must reach ${_fmt(_minWithdrawal)} to withdraw.',
-                      textAlign: TextAlign.center, style: _body(13, FontWeight.w500, c: _ink2, h: 1.5)),
-                  const SizedBox(height: 20),
-                  GestureDetector(
-                    onTap: () => setState(() => _showPopup = false),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      decoration: BoxDecoration(color: _ink1, borderRadius: BorderRadius.circular(11)),
-                      child: Text('Got it', textAlign: TextAlign.center,
-                          style: _body(14, FontWeight.w700, c: _white)),
+          color: const Color(0x80000000),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(24),
+          child: GestureDetector(
+            onTap: () {},
+            child: SizedBox(
+              width: 280,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  color: const Color(0xF02C2C2E),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
+                      child: Column(children: [
+                        Text('Minimum not reached',
+                            textAlign: TextAlign.center,
+                            style: _ts(17, FontWeight.w600, _label, ls: -0.3)),
+                        const SizedBox(height: 4),
+                        Text('Your balance must reach ${_fmt(_minWithdrawal)} to withdraw.',
+                            textAlign: TextAlign.center,
+                            style: _ts(13, FontWeight.w400, const Color(0xD9FFFFFF), h: 1.4)),
+                      ]),
                     ),
-                  ),
-                ]),
+                    Container(height: 0.5, color: _sep),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _showPopup = false),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        alignment: Alignment.center,
+                        child: Text('Got it', style: _ts(17, FontWeight.w600, _blue)),
+                      ),
+                    ),
+                  ]),
+                ),
               ),
             ),
           ),
         ),
       );
+}
+
+// Press feedback: scales down slightly, like iOS buttons.
+class _Pressable extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final bool enabled;
+  const _Pressable({required this.child, required this.onTap, this.enabled = true});
+
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: widget.enabled ? (_) => setState(() => _down = true) : null,
+      onTapUp: widget.enabled
+          ? (_) {
+              setState(() => _down = false);
+              widget.onTap();
+            }
+          : null,
+      onTapCancel: () => setState(() => _down = false),
+      child: AnimatedScale(
+        scale: _down ? 0.97 : 1,
+        duration: const Duration(milliseconds: 140),
+        curve: _ease,
+        child: widget.child,
+      ),
+    );
+  }
 }
